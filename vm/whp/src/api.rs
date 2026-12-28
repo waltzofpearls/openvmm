@@ -8,6 +8,7 @@ use windows_sys::Win32::System::Power::DEVICE_POWER_STATE;
 use windows_sys::core::GUID;
 use windows_sys::core::HRESULT;
 
+pub const E_INVALIDARG: HRESULT = 0x80070057u32 as HRESULT;
 pub const WHV_E_UNKNOWN_CAPABILITY: HRESULT = 0x80370300u32 as HRESULT;
 pub const WHV_E_INSUFFICIENT_BUFFER: HRESULT = 0x80370301u32 as HRESULT;
 pub const WHV_E_UNKNOWN_PROPERTY: HRESULT = 0x80370302u32 as HRESULT;

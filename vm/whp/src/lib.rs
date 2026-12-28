@@ -176,6 +176,8 @@ impl WHvError {
     pub const WHV_E_INSUFFICIENT_BUFFER: Self =
         Self(NonZeroI32::new(api::WHV_E_INSUFFICIENT_BUFFER).unwrap());
 
+    const E_INVALIDARG: Self = Self(NonZeroI32::new(api::E_INVALIDARG).unwrap());
+
     const ERROR_BAD_PATHNAME: Self = Self(NonZeroI32::new(ERROR_BAD_PATHNAME as i32).unwrap());
 
     pub fn code(&self) -> i32 {
@@ -651,9 +653,12 @@ impl Partition {
         destination: u32,
         vector: u32,
     ) -> Result<()> {
+        let Ok(interrupt_type) = u8::try_from(typ.0) else {
+            return Err(WHvError::E_INVALIDARG);
+        };
         unsafe {
             let control = abi::WHV_INTERRUPT_CONTROL {
-                Type: typ.0.try_into().unwrap(),
+                Type: interrupt_type,
                 Modes: abi::WHV_INTERRUPT_CONTROL_MODES::new(mode, trigger),
                 Reserved: Default::default(),
                 Destination: destination,
