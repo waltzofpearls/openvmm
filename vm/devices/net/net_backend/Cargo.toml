@@ -17,6 +17,7 @@ vm_topology = { workspace = true, features = ["inspect"] }
 inspect.workspace = true
 mesh.workspace = true
 pal_async.workspace = true
+unix_socket.workspace = true
 
 anyhow.workspace = true
 async-trait.workspace = true

@@ -25,6 +25,25 @@ pub mod null {
     }
 }
 
+/// Stream backend.
+pub mod stream {
+    use mesh::MeshPayload;
+    use vm_resource::ResourceId;
+    use vm_resource::kind::NetEndpointHandleKind;
+
+    /// Handle to a network endpoint that exchanges Ethernet frames with the
+    /// peer of a Unix stream socket.
+    #[derive(MeshPayload)]
+    pub struct StreamHandle {
+        /// The path of the socket to connect to.
+        pub path: String,
+    }
+
+    impl ResourceId<NetEndpointHandleKind> for StreamHandle {
+        const ID: &'static str = "stream";
+    }
+}
+
 /// Consomme backend.
 pub mod consomme {
     use mesh::MeshPayload;

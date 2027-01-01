@@ -614,6 +614,7 @@ The `mem:<len>` value sets the emulated HDM size and allocates backing memory.
 --virtio-net pcie_port=rp0:tap:tap0  # TAP is Linux-only
 --net pcie_port=rp0:consomme
 --mana pcie_port=rp0:tap:tap0        # TAP is Linux-only
+--virtio-net stream:/run/vm/net.sock # frames to a peer on a Unix socket
 ```
 
 Use `mac=<XX-XX-XX-XX-XX-XX>:` to set the MAC address exposed to the guest.

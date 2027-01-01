@@ -651,7 +651,7 @@ options:
     #[clap(long)]
     pub nic: bool,
 
-    /// expose a virtual NIC with the given backend (consomme | dio | tap | none)
+    /// expose a virtual NIC with the given backend (consomme | dio | tap | stream | none)
     ///
     /// Prefix with `uh:` to add this NIC via Mana emulation through OpenHCL,
     /// `vtl2:` to assign this NIC to VTL2, or `pcie_port=<port_name>:` to
@@ -666,6 +666,10 @@ options:
     ///   --net consomme:hostfwd=tcp:127.0.0.1:8080-:80
     ///   --net consomme:hostfwd=tcp:\[::1\]:8080-:80
     ///   --net consomme:10.0.0.0/24,hostfwd=tcp::22-:22,hostfwd=udp::5000-:5000
+    ///
+    /// For stream, exchange Ethernet frames with the peer of a Unix stream
+    /// socket, each preceded by its length as a 32-bit big-endian integer:
+    ///   --net stream:/run/vm/network.sock
     #[clap(long)]
     pub net: Vec<NicConfigCli>,
 
@@ -930,7 +934,7 @@ The openhcl personality requires explicit --hv --vtl2."#
     pub virtio_vsock_vhost_cid: Option<u32>,
 
     /// expose a virtio network with the given backend (dio | vmnic | tap |
-    /// none)
+    /// stream | none)
     ///
     /// Prefix with `uh:` to add this NIC via Mana emulation through OpenHCL,
     /// `vtl2:` to assign this NIC to VTL2, or `pcie_port=<port_name>:` to
@@ -3161,6 +3165,9 @@ pub enum EndpointConfigCli {
         cidr: Option<String>,
         host_fwd: Vec<HostPortConfigCli>,
     },
+    Stream {
+        path: String,
+    },
     Dio {
         id: Option<String>,
     },
@@ -3281,6 +3288,9 @@ impl FromStr for EndpointConfigCli {
                 }
                 EndpointConfigCli::Consomme { cidr, host_fwd }
             }
+            ["stream", path @ ..] if !path.join(":").is_empty() => EndpointConfigCli::Stream {
+                path: path.join(":"),
+            },
             ["dio", s @ ..] => EndpointConfigCli::Dio {
                 id: s.first().map(|s| (*s).to_owned()),
             },
@@ -5303,6 +5313,18 @@ mod tests {
                 assert_eq!(id, "test_id");
             }
             _ => panic!("Expected Dio variant with id"),
+        }
+
+        // Test stream, with a Windows path
+        match EndpointConfigCli::from_str(r"stream:C:\vm\network.sock").unwrap() {
+            EndpointConfigCli::Stream { path } => assert_eq!(path, r"C:\vm\network.sock"),
+            _ => panic!("Expected Stream variant"),
+        }
+        assert!(EndpointConfigCli::from_str("stream").is_err());
+        assert!(EndpointConfigCli::from_str("stream:").is_err());
+        match EndpointConfigCli::from_str("stream::").unwrap() {
+            EndpointConfigCli::Stream { path } => assert_eq!(path, ":"),
+            _ => panic!("Expected Stream variant"),
         }
 
         // Test tap

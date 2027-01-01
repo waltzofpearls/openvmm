@@ -196,6 +196,7 @@ original descriptor order.
 | DirectIO | `net_dio` | Windows vmswitch | Windows |
 | Consomme | `net_consomme` | User-space TCP/IP stack | Any |
 | MANA | `net_mana` | Azure hardware NIC (MANA/GDMA) | Linux |
+| Stream | `net_backend` | Length-prefixed Ethernet frames over a Unix stream socket | Any |
 | Loopback | `net_backend` | Reflects TX → RX | Any |
 | Null | `net_backend` | Drops everything | Any |
 

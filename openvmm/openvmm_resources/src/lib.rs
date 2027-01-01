@@ -53,6 +53,7 @@ vm_resource::register_static_resolvers! {
 
     // Network backends
     net_backend::null::NullResolver,
+    net_backend::stream::StreamResolver,
     #[cfg(feature = "net_consomme")]
     net_consomme::resolver::ConsommeResolver,
     #[cfg(all(feature = "net_tap", target_os = "linux"))]

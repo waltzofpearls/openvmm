@@ -40,6 +40,7 @@ pub mod loopback;
 pub mod null;
 pub mod quiesce;
 pub mod resolve;
+pub mod stream;
 pub mod tests;
 
 use async_trait::async_trait;
