@@ -693,6 +693,28 @@ pub fn create_nt_link_reparse_buffer(target: &ffi::OsStr, flags: u32) -> lx::Res
     Ok(reparse)
 }
 
+// Returns the path of an open file, in the form `std::fs::canonicalize` returns for a path.
+pub fn final_path(handle: &OwnedHandle) -> lx::Result<std::path::PathBuf> {
+    let mut buffer = vec![0u16; 512];
+    loop {
+        // SAFETY: The handle is owned by `handle`, and the buffer is writable for its length.
+        let length = unsafe {
+            W32Fs::GetFinalPathNameByHandleW(
+                Foundation::HANDLE(handle.as_raw_handle()),
+                &mut buffer,
+                W32Fs::VOLUME_NAME_DOS,
+            )
+        } as usize;
+        if length == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if length < buffer.len() {
+            return Ok(ffi::OsString::from_wide(&buffer[..length]).into());
+        }
+        buffer.resize(length + 1, 0);
+    }
+}
+
 // Applies a reparse point to a file.
 pub fn set_reparse_point(handle: &OwnedHandle, reparse_buffer: &[u8]) -> lx::Result<()> {
     let mut iosb = Default::default();

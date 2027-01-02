@@ -117,7 +117,8 @@ pub struct LxVolume {
 
 impl LxVolume {
     pub fn new(root_path: &Path, options: &super::LxVolumeOptions) -> lx::Result<Self> {
-        // Open a handle to the root.
+        // Open a handle to the root, without following a link there, so the volume is the directory
+        // that was named and never one a link points to.
         let (root, _) = util::open_relative_file(
             None,
             root_path,
@@ -125,13 +126,19 @@ impl LxVolume {
             FileSystem::FILE_OPEN,
             util::OpenOptions {
                 file_attributes: W32Fs::FILE_ATTRIBUTE_DIRECTORY,
-                create_options: FileSystem::FILE_DIRECTORY_FILE,
+                create_options: FileSystem::FILE_DIRECTORY_FILE
+                    | FileSystem::FILE_OPEN_REPARSE_POINT,
                 ..Default::default()
             },
         )?;
 
         // Determine the capabilities of the file system.
         let fs_context = fs::FsContext::new(&root, fs::LX_DRVFS_DISABLE_NONE, false)?;
+
+        let info = fs::query_stat_lx_information(&root, &fs_context)?;
+        if util::is_symlink(info.FileAttributes, info.ReparseTag) {
+            return Err(lx::Error::ELOOP);
+        }
 
         let mut options = options.clone();
         if !fs_context.compatibility_flags.supports_metadata() {
@@ -146,10 +153,12 @@ impl LxVolume {
         // N.B. If this volume contains more than one file system, this value could be wrong for
         //      some queries. However, this is not the intended use of this class.
         let block_size = fs::get_fs_block_size(&root);
+        // Taken from the handle, so it names the directory that was opened and checked above even if
+        // the path has been pointed elsewhere since.
+        let root_path = util::final_path(&root)?;
         Ok(Self {
             root,
-            #[expect(clippy::disallowed_methods, reason = "need actual canonical path here")]
-            root_path: root_path.canonicalize()?,
+            root_path,
             state: VolumeState::new(fs_context, options, block_size),
         })
     }
@@ -2225,30 +2234,73 @@ mod tests {
 
     #[test]
     fn no_follow_directory_junction() {
-        check_no_follow_directory_link(|target, link| {
-            std::fs::create_dir(link).unwrap();
-            let handle = std::fs::OpenOptions::new()
-                .access_mode(Foundation::GENERIC_WRITE.0)
-                .custom_flags(
-                    W32Fs::FILE_FLAG_BACKUP_SEMANTICS.0 | W32Fs::FILE_FLAG_OPEN_REPARSE_POINT.0,
-                )
-                .open(link)
-                .unwrap();
-            let mut substitute = U16String::from_str(r"\??\");
-            substitute.push_os_str(target);
-            let substitute = U16CString::from_ustr(substitute).unwrap();
-            let length = u16::try_from(substitute.len() * 2).unwrap();
-            // Mount-point data has four name fields, followed by two terminated names.
-            let mut reparse = Vec::new();
-            reparse.extend_from_slice(&W32Ss::IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
-            for value in [8 + length + 4, 0, 0, length, length + 2, 0] {
-                reparse.extend_from_slice(&value.to_le_bytes());
+        check_no_follow_directory_link(create_directory_junction);
+    }
+
+    fn create_directory_junction(target: &Path, link: &Path) {
+        std::fs::create_dir(link).unwrap();
+        let handle = std::fs::OpenOptions::new()
+            .access_mode(Foundation::GENERIC_WRITE.0)
+            .custom_flags(
+                W32Fs::FILE_FLAG_BACKUP_SEMANTICS.0 | W32Fs::FILE_FLAG_OPEN_REPARSE_POINT.0,
+            )
+            .open(link)
+            .unwrap();
+        let mut substitute = U16String::from_str(r"\??\");
+        substitute.push_os_str(target);
+        let substitute = U16CString::from_ustr(substitute).unwrap();
+        let length = u16::try_from(substitute.len() * 2).unwrap();
+        // Mount-point data has four name fields, followed by two terminated names.
+        let mut reparse = Vec::new();
+        reparse.extend_from_slice(&W32Ss::IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
+        for value in [8 + length + 4, 0, 0, length, length + 2, 0] {
+            reparse.extend_from_slice(&value.to_le_bytes());
+        }
+        reparse.extend_from_slice(substitute.as_slice_with_nul().as_bytes());
+        // The print name is empty.
+        reparse.extend_from_slice(u16cstr!("").as_slice_with_nul().as_bytes());
+        util::set_reparse_point(&handle.into(), &reparse).unwrap();
+    }
+
+    #[test]
+    fn root_path_names_the_opened_directory() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("root");
+        let moved = base.path().join("moved");
+        let elsewhere = base.path().join("elsewhere");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+
+        // Keep swapping the root for a junction to another directory while volumes are opened on it.
+        let stop = Arc::new(AtomicBool::new(false));
+        let swapper = std::thread::spawn({
+            let (stop, root) = (stop.clone(), root.clone());
+            move || {
+                while !stop.load(Ordering::Relaxed) {
+                    if std::fs::rename(&root, &moved).is_ok() {
+                        create_directory_junction(&elsewhere, &root);
+                        std::thread::yield_now();
+                        std::fs::remove_dir(&root).unwrap();
+                        std::fs::rename(&moved, &root).unwrap();
+                    }
+                }
             }
-            reparse.extend_from_slice(substitute.as_slice_with_nul().as_bytes());
-            // The print name is empty.
-            reparse.extend_from_slice(u16cstr!("").as_slice_with_nul().as_bytes());
-            util::set_reparse_point(&handle.into(), &reparse).unwrap();
         });
+
+        let options = LxVolumeOptions::new();
+        let mut opened = 0;
+        for _ in 0..5000 {
+            if let Ok(volume) = LxVolume::new(&root, &options) {
+                opened += 1;
+                assert!(
+                    !volume.root_path.ends_with("elsewhere"),
+                    "the volume opened the root and then took the path of the junction that replaced it"
+                );
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().unwrap();
+        assert!(opened > 0, "the root was never opened");
     }
 
     fn check_no_follow_directory_link(create_link: impl Fn(&Path, &Path)) {
@@ -2259,6 +2311,12 @@ mod tests {
         create_link(outside.path(), &root.path().join("link"));
 
         let options = LxVolumeOptions::new();
+        assert_eq!(
+            LxVolume::new(&root.path().join("link"), &options)
+                .err()
+                .unwrap(),
+            lx::Error::ELOOP
+        );
         let volume = LxVolume::new(root.path(), &options).unwrap();
         let path = Path::new(r"link\file");
         let create = || LxCreateOptions::new(0o777, 0, 0);

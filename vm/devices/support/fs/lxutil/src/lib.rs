@@ -55,8 +55,9 @@ pub enum VolumeError {
 ///
 /// Paths beneath the captured volume root must contain only normal relative components.
 /// Intermediate symlinks are never followed; final symlinks can be accessed as links.
-/// The trusted root path itself may contain symlinks. Mount crossings and existing hard links
-/// are not restricted, so this is not a general-purpose filesystem sandbox.
+/// Symlinks in the parent components of the trusted root path are followed. On Windows the root
+/// itself must not be a symlink, a junction or a folder where a volume is mounted. Mount crossings
+/// and existing hard links are not restricted, so this is not a general-purpose filesystem sandbox.
 ///
 /// Use `PathExt` and `PathBufExt` to write cross-platform code that deals only with Unix-style
 /// paths.
